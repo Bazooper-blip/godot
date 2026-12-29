@@ -750,15 +750,17 @@ void DisplayServerWeb::_touch_callback(int p_type, int p_count) {
 
 	const JSTouchEvent &touch_event = ds->touch_event;
 	for (int i = 0; i < p_count; i++) {
+		const uint32_t index = touch_event.identifier[i];
+		ERR_CONTINUE(index >= std_size(ds->touches));
 		Point2 point(touch_event.coords[i * 2], touch_event.coords[i * 2 + 1]);
 		if (p_type == 2) {
 			// touchmove
 			Ref<InputEventScreenDrag> ev;
 			ev.instantiate();
-			ev->set_index(touch_event.identifier[i]);
+			ev->set_index(index);
 			ev->set_position(point);
 
-			Point2 &prev = ds->touches[i];
+			Point2 &prev = ds->touches[index];
 			ev->set_relative(ev->get_position() - prev);
 			ev->set_relative_screen_position(ev->get_relative());
 			prev = ev->get_position();
@@ -772,10 +774,10 @@ void DisplayServerWeb::_touch_callback(int p_type, int p_count) {
 			OS_Web::get_singleton()->resume_audio();
 
 			ev.instantiate();
-			ev->set_index(touch_event.identifier[i]);
+			ev->set_index(index);
 			ev->set_position(point);
 			ev->set_pressed(p_type == 0);
-			ds->touches[i] = point;
+			ds->touches[index] = point;
 
 			Input::get_singleton()->parse_input_event(ev);
 

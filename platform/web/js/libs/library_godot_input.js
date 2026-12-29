@@ -544,6 +544,10 @@ const GodotInput = {
 	godot_js_input_touch_cb: function (callback, ids, coords) {
 		const func = GodotRuntime.get_func(callback);
 		const canvas = GodotConfig.canvas;
+		// `Touch.identifier` is only guaranteed to be unique among active touches (e.g. WebKit on iOS uses
+		// an ever-increasing counter with a random start), so map it to the lowest free index.
+		const MAX_TOUCHES = 32; // Keep in sync with `DisplayServerWeb::JSTouchEvent`.
+		const touch_ids = new Array(MAX_TOUCHES).fill(null);
 		function touch_cb(type, evt) {
 			// Since the event is consumed, focus manually.
 			// NOTE: The iframe container may not have focus yet, so focus even when already active.
@@ -552,14 +556,35 @@ const GodotInput = {
 			}
 			const rect = canvas.getBoundingClientRect();
 			const touches = evt.changedTouches;
+			if (type === 0) {
+				// Free indices of touches that ended without us being notified.
+				const active_ids = Array.from(evt.touches, (touch) => touch.identifier);
+				for (let i = 0; i < MAX_TOUCHES; i++) {
+					if (!active_ids.includes(touch_ids[i])) {
+						touch_ids[i] = null;
+					}
+				}
+			}
+			let count = 0;
 			for (let i = 0; i < touches.length; i++) {
 				const touch = touches[i];
+				let index = touch_ids.indexOf(touch.identifier);
+				if (index === -1 && type === 0) {
+					index = touch_ids.indexOf(null);
+				}
+				if (index === -1) {
+					continue; // Unknown touch, or too many touches.
+				}
+				touch_ids[index] = type === 1 ? null : touch.identifier;
 				const pos = GodotInput.computePosition(touch, rect);
-				GodotRuntime.setHeapValue(coords + (i * 2) * 8, pos[0], 'double');
-				GodotRuntime.setHeapValue(coords + (i * 2 + 1) * 8, pos[1], 'double');
-				GodotRuntime.setHeapValue(ids + i * 4, touch.identifier, 'i32');
+				GodotRuntime.setHeapValue(coords + (count * 2) * 8, pos[0], 'double');
+				GodotRuntime.setHeapValue(coords + (count * 2 + 1) * 8, pos[1], 'double');
+				GodotRuntime.setHeapValue(ids + count * 4, index, 'i32');
+				count++;
 			}
-			func(type, touches.length);
+			if (count > 0) {
+				func(type, count);
+			}
 			if (evt.cancelable) {
 				evt.preventDefault();
 			}
